@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><!-- region:title --></title>
+  <!--
+    htmx 2.x defaults:
+    - 422 is swapped (server-side validation errors), other 4xx/5xx are not (htmx 4.x swaps all of them by default).
+    - historyRestoreAsHxRequest=false: this server answers HX-Request with fragments, so a history
+      cache miss must get the full page.
+    - reportValidityOfForms=true: show native validation messages like a normal form submit.
+  -->
+  <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":true}],"historyRestoreAsHxRequest":false,"reportValidityOfForms":true}'>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f5f7fa;
+      --text: #1a1a1a;
+      --muted: #4b5563;
+      --primary: #1d4ed8;
+      --primary-hover: #1e3a8a;
+      --error: #b42318;
+      --error-bg: #fef3f2;
+      --border: #6b7280;
+      --focus: #1d4ed8;
+      --toast-bg: #1a1a1a;
+      --toast-text: #ffffff;
+      --badge-bg: #e5e7eb;
+    }
+    * { box-sizing: border-box; }
+    /* Keep focused elements clear of the fixed toast stack (WCAG 2.4.11). */
+    html { scroll-padding-block-end: 10rem; }
+    body { margin: 0; font: 1rem/1.5 system-ui, sans-serif; color: var(--text); background: var(--bg); }
+    main { max-width: 52rem; margin: 0 auto; padding: 1rem 1rem 12rem; }
+    h1 { font-size: 1.75rem; }
+    h2 { font-size: 1.35rem; margin-top: 0; }
+    h3 { font-size: 1.1rem; margin: 0 0 .5rem; }
+    a { color: var(--primary); }
+    .card { background: var(--surface); border: 1px solid var(--badge-bg); border-radius: .5rem; padding: 1rem 1.25rem; margin: 1.5rem 0; }
+    .visually-hidden { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+    .skip-link { position: absolute; left: 1rem; top: -4rem; background: var(--bg); padding: .5rem 1rem; }
+    .skip-link:focus { top: 1rem; }
+    [x-cloak] { display: none !important; }
+
+    /* Visible focus for everything focusable, including programmatically focused headings (2.4.7). */
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+    [tabindex="-1"]:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+    /* Targets at least 44x44 CSS px, well above the 24x24 minimum of 2.5.8. */
+    button, input { font: inherit; }
+    button { min-height: 44px; min-width: 44px; padding: .5rem 1rem; border-radius: .375rem; cursor: pointer; }
+    .btn-primary { background: var(--primary); color: #ffffff; border: 2px solid var(--primary); }
+    .btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+    .btn-secondary { background: var(--bg); color: var(--primary); border: 2px solid var(--primary); }
+    button[disabled] { cursor: not-allowed; opacity: .75; }
+
+    .field { margin-bottom: 1rem; }
+    .field label { display: block; font-weight: 600; }
+    .field input { display: block; width: 100%; max-width: 24rem; min-height: 44px; padding: .5rem; border: 2px solid var(--border); border-radius: .375rem; background: var(--bg); color: var(--text); }
+    .field input[aria-invalid="true"] { border-color: var(--error); border-width: 3px; }
+    .hint { color: var(--muted); margin: 0 0 .25rem; }
+    .field-error { color: var(--error); font-weight: 600; margin: 0 0 .25rem; }
+    .field-error::before { content: "\26A0\FE0E  "; }
+    .error-summary { border: 3px solid var(--error); background: var(--error-bg); padding: 1rem; margin-bottom: 1rem; border-radius: .375rem; }
+    .error-summary a { color: var(--error); font-weight: 600; }
+    .actions { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+
+    .plain-list { list-style: none; padding: 0; margin: 0; }
+    .plain-list li { display: flex; gap: .75rem; align-items: center; justify-content: space-between; padding: .5rem 0; border-bottom: 1px solid var(--badge-bg); }
+    .inline-list { list-style: none; display: flex; gap: 1.5rem; padding: 0; }
+    .inline-list a { display: inline-block; padding: .5rem 0; min-height: 44px; }
+    .inline-list a[aria-current="page"] { font-weight: 700; text-decoration-thickness: 3px; }
+    .badge { background: var(--badge-bg); color: var(--text); border-radius: 1rem; padding: .1rem .6rem; font-size: .9rem; }
+    .status-line { color: var(--muted); min-height: 1.5em; }
+
+    /* Loading indicator: htmx's default CSS uses visibility:hidden, which also hides it from
+       screen readers. Override with display, never with opacity alone. */
+    .htmx-indicator { display: none; }
+    .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline-flex; align-items: center; gap: .5rem; }
+    .htmx-indicator::before { content: ""; width: 1rem; height: 1rem; border: 3px solid var(--border); border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    [role="tablist"] { display: flex; gap: .25rem; border-bottom: 2px solid var(--border); }
+    [role="tab"] { background: var(--bg); color: var(--text); border: 2px solid var(--border); border-bottom: none; border-radius: .375rem .375rem 0 0; }
+    [role="tab"][aria-selected="true"] { background: var(--primary); color: #ffffff; border-color: var(--primary); }
+    [role="tabpanel"] { padding: 1rem 0; }
+
+    .menu-wrap { position: relative; display: inline-block; }
+    [role="menu"] { position: absolute; z-index: 10; top: calc(100% + .25rem); left: 0; list-style: none; margin: 0; padding: .25rem; min-width: 12rem; background: var(--bg); border: 2px solid var(--border); border-radius: .375rem; }
+    [role="menuitem"] { display: block; width: 100%; text-align: left; background: var(--bg); color: var(--text); border: none; }
+    [role="menuitem"]:focus, [role="menuitem"]:hover { background: var(--primary); color: #ffffff; }
+
+    dialog { border: 2px solid var(--border); border-radius: .5rem; padding: 1.25rem; max-width: min(32rem, 90vw); color: var(--text); }
+    dialog::backdrop { background: rgb(0 0 0 / .55); }
+
+    .toasts { position: fixed; right: 1rem; bottom: 1rem; display: flex; flex-direction: column; gap: .5rem; max-width: min(24rem, calc(100vw - 2rem)); z-index: 20; }
+    .toast { display: flex; gap: 1rem; align-items: center; justify-content: space-between; background: var(--toast-bg); color: var(--toast-text); padding: .5rem .75rem; border-radius: .5rem; animation: toast-in .2s ease-out; }
+    .toast p { margin: 0; }
+    .toast-close { background: var(--toast-bg); color: var(--toast-text); border: 2px solid var(--toast-text); }
+    .toast :focus-visible { outline-color: var(--toast-text); }
+    @keyframes toast-in { from { transform: translateY(1rem); opacity: 0; } }
+
+    /* View transitions for the page swap, kept short. */
+    ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 120ms; }
+
+    /* WCAG 2.3.3 (AAA, cheap to meet): no motion when the user asks for less. */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+      ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+      .htmx-indicator::before { animation: none; border-top-color: var(--border); }
+    }
+  </style>
+
+  <script>
+    // Inline and before the deferred Alpine script, so these listeners exist when Alpine starts.
+    document.addEventListener('alpine:init', () => {
+      // Toasts arrive in htmx responses. Alpine's MutationObserver initializes them; no Alpine.initTree().
+      // timeoutMs = 0 keeps the toast until dismissed (use that for errors).
+      Alpine.data('toast', (timeoutMs) => ({
+        remaining: timeoutMs,
+        startedAt: 0,
+        timer: null,
+        init() { this.resume(); },
+        destroy() { clearTimeout(this.timer); },
+        pause() {
+          if (!this.timer) return;
+          clearTimeout(this.timer);
+          this.timer = null;
+          this.remaining -= Date.now() - this.startedAt;
+        },
+        resume() {
+          if (!timeoutMs || this.timer) return;
+          this.startedAt = Date.now();
+          this.timer = setTimeout(() => this.dismiss(), Math.max(this.remaining, 1000));
+        },
+        dismiss() {
+          const hadFocus = this.$root.contains(document.activeElement);
+          this.$root.remove();
+          // Never leave keyboard focus on <body> after removing the focused element.
+          if (hadFocus) document.getElementById('main').focus();
+        }
+      }));
+
+      // WAI-ARIA APG tabs, automatic activation (panels are already in the page, no latency).
+      Alpine.data('tabs', () => ({
+        active: '',
+        init() {
+          const selected = this.$root.querySelector('[role="tab"][aria-selected="true"]');
+          this.active = selected ? selected.id : '';
+        },
+        select(tab) { this.active = tab.id; },
+        onKeydown(event) {
+          const tabs = Array.from(this.$root.querySelectorAll('[role="tab"]'));
+          const i = tabs.indexOf(event.target);
+          if (i === -1) return;
+          const last = tabs.length - 1;
+          const moves = { ArrowRight: i === last ? 0 : i + 1, ArrowLeft: i === 0 ? last : i - 1, Home: 0, End: last };
+          if (!Object.hasOwn(moves, event.key)) return;
+          event.preventDefault();
+          tabs[moves[event.key]].focus();
+          this.select(tabs[moves[event.key]]);
+        }
+      }));
+
+      // WAI-ARIA APG menu button (actions menu, focus moved with element.focus()).
+      Alpine.data('menuButton', () => ({
+        open: false,
+        items() { return Array.from(this.$refs.menu.querySelectorAll('[role="menuitem"]')); },
+        show(focusLast) {
+          this.open = true;
+          // $nextTick runs after Alpine has applied x-show, so the item is focusable.
+          this.$nextTick(() => {
+            const items = this.items();
+            items[focusLast ? items.length - 1 : 0].focus();
+          });
+        },
+        close(returnFocus) {
+          if (!this.open) return;
+          this.open = false;
+          if (returnFocus) this.$refs.button.focus();
+        },
+        onButtonKeydown(event) {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            this.show(event.key === 'ArrowUp');
+          }
+        },
+        onMenuKeydown(event) {
+          const items = this.items();
+          const i = items.indexOf(document.activeElement);
+          const last = items.length - 1;
+          if (event.key === 'Escape') { event.preventDefault(); this.close(true); return; }
+          if (event.key === 'Tab') { this.close(false); return; }
+          const moves = { ArrowDown: i === last ? 0 : i + 1, ArrowUp: i <= 0 ? last : i - 1, Home: 0, End: last };
+          if (!Object.hasOwn(moves, event.key)) return;
+          event.preventDefault();
+          items[moves[event.key]].focus();
+        }
+      }));
+    });
+
+    // htmx 2.x event names. htmx 4.x: htmx:before:request / htmx:finally:request, target in event.detail.ctx.target.
+    // aria-busy is a hint only; the visible indicator text and the status messages do the real work.
+    document.addEventListener('htmx:beforeRequest', (event) => {
+      if (event.detail.target) event.detail.target.setAttribute('aria-busy', 'true');
+    });
+    document.addEventListener('htmx:afterRequest', (event) => {
+      if (event.detail.target) event.detail.target.removeAttribute('aria-busy');
+    });
+
+    // Open the native modal once its content is in place. showModal() makes the rest of the page
+    // inert, handles Escape and returns focus to the trigger on close.
+    document.addEventListener('htmx:afterSwap', (event) => {
+      if (event.target.id !== 'dialog-body') return;
+      const dialog = document.getElementById('contact-dialog');
+      if (!dialog.open) dialog.showModal();
+    });
+
+    // Back/forward restores an old snapshot: put focus on the region heading, like a forward navigation.
+    document.addEventListener('htmx:historyRestore', () => {
+      const heading = document.getElementById('page-heading');
+      if (heading) heading.focus();
+    });
+  </script>
+  <!-- Pinned versions + Subresource Integrity (sha384 of the exact files). Recompute on upgrade:
+       curl -sL URL | openssl dgst -sha384 -binary | openssl base64 -A -->
+  <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js"
+          integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.17.6/dist/cdn.min.js"
+          integrity="sha384-xIMl+lkjsDN8G/RIDBscY4bn6EwDgUiYfxXAt02gtaARqjJCvekwd9j1fMnY6n5x" crossorigin="anonymous"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <main id="main" tabindex="-1">
+    <h1>Accessible htmx + Alpine.js patterns</h1>
+    <p>Every widget below is keyboard operable and announces its changes. Try it with a screen reader, then with JavaScript disabled.</p>
+
+    <section class="card" aria-labelledby="contact-form-heading">
+      <h2 id="contact-form-heading">Add a contact</h2>
+      <p>Submit it empty to see server-side errors (HTTP 422): an error summary takes focus and every field links to its message.</p>
+      <!-- region:contact-form -->
+    </section>
+
+    <section class="card" aria-labelledby="contacts-heading">
+      <h2 id="contacts-heading" tabindex="-1">Contacts</h2>
+      <!-- region:contact-list -->
+      <dialog id="contact-dialog" aria-labelledby="dialog-title"><div id="dialog-body"></div></dialog>
+    </section>
+
+    <section class="card" aria-labelledby="tasks-heading">
+      <h2 id="tasks-heading" tabindex="-1">Tasks</h2>
+      <p>Deleting a task removes the focused button; the response moves focus to the next task.</p>
+      <div id="tasks"><!-- region:tasks --></div>
+    </section>
+
+    <section class="card" aria-labelledby="orders-heading">
+      <h2 id="orders-heading">Find an order</h2>
+      <!-- region:order-search -->
+      <!-- The live region is in the initial page; responses only change its text. -->
+      <p id="search-status" class="status-line" role="status"><!-- region:order-status --></p>
+      <div id="order-results"><!-- region:order-results --></div>
+    </section>
+
+    <section class="card" aria-labelledby="order-heading">
+      <h2 id="order-heading">Order A-1001</h2>
+
+      <div x-data="tabs">
+        <div role="tablist" aria-label="Order A-1001 details" x-cloak @keydown="onKeydown($event)">
+          <button type="button" role="tab" id="tab-summary" aria-controls="panel-summary" aria-selected="true" tabindex="0"
+                  :aria-selected="active === 'tab-summary'" :tabindex="active === 'tab-summary' ? 0 : -1" @click="select($el)">Summary</button>
+          <button type="button" role="tab" id="tab-shipping" aria-controls="panel-shipping" aria-selected="false" tabindex="-1"
+                  :aria-selected="active === 'tab-shipping'" :tabindex="active === 'tab-shipping' ? 0 : -1" @click="select($el)">Shipping</button>
+          <button type="button" role="tab" id="tab-history" aria-controls="panel-history" aria-selected="false" tabindex="-1"
+                  :aria-selected="active === 'tab-history'" :tabindex="active === 'tab-history' ? 0 : -1" @click="select($el)">History</button>
+        </div>
+        <div role="tabpanel" id="panel-summary" aria-labelledby="tab-summary" tabindex="0" x-show="active === 'tab-summary'">
+          <p>2 items, total 48.00. Paid by card.</p>
+        </div>
+        <div role="tabpanel" id="panel-shipping" aria-labelledby="tab-shipping" tabindex="0" x-show="active === 'tab-shipping'" x-cloak>
+          <p>Standard shipping, expected in 3 business days.</p>
+        </div>
+        <div role="tabpanel" id="panel-history" aria-labelledby="tab-history" tabindex="0" x-show="active === 'tab-history'" x-cloak>
+          <p>Created, paid, shipped.</p>
+        </div>
+      </div>
+
+      <h3>Disclosure</h3>
+      <p>Native first: <code>&lt;details&gt;</code> needs no JavaScript and no ARIA.</p>
+      <details>
+        <summary>Gift message</summary>
+        <p>Happy birthday!</p>
+      </details>
+      <div x-data="{ open: false }">
+        <button type="button" class="btn-secondary" aria-expanded="false" aria-controls="shipping-address"
+                :aria-expanded="open" @click="open = !open">Shipping address</button>
+        <div id="shipping-address" x-show="open" x-cloak>
+          <p>1 Example Street, Sample City</p>
+        </div>
+      </div>
+
+      <h3 id="actions-heading">Actions</h3>
+      <div class="menu-wrap" x-data="menuButton" @click.outside="close(false)">
+        <button type="button" id="actions-button" class="btn-secondary" x-ref="button"
+                aria-haspopup="menu" aria-controls="actions-menu" aria-expanded="false"
+                :aria-expanded="open" @click="open ? close(true) : show(false)" @keydown="onButtonKeydown($event)">Order actions</button>
+        <ul id="actions-menu" role="menu" aria-labelledby="actions-button" x-ref="menu" x-show="open" x-cloak @keydown="onMenuKeydown($event)">
+          <li role="none"><button type="button" role="menuitem" tabindex="-1" hx-post="/actions/duplicate" hx-swap="none" @click="close(true)">Duplicate</button></li>
+          <li role="none"><button type="button" role="menuitem" tabindex="-1" hx-post="/actions/archive" hx-swap="none" @click="close(true)">Archive</button></li>
+          <li role="none"><button type="button" role="menuitem" tabindex="-1" hx-post="/actions/export" hx-swap="none" @click="close(true)">Export as CSV</button></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- region:page -->
+  </main>
+
+  <!-- Toast stack: present before any swap, polite, and only additions are announced. -->
+  <div id="toasts" class="toasts" role="status" aria-atomic="false"></div>
+</body>
+</html>
