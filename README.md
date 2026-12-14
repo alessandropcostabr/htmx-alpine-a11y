@@ -40,8 +40,7 @@ keeping the directory name `htmx-alpine-a11y` (the spec requires it to match `na
 Claude Code, personal skills:
 
 ```sh
-mkdir -p ~/.claude/skills
-cp -r htmx-alpine-a11y ~/.claude/skills/
+git clone https://github.com/alessandropcostabr/htmx-alpine-a11y ~/.claude/skills/htmx-alpine-a11y
 ```
 
 Claude Code, project skills (shared with the repository): copy it to `.claude/skills/` in the
