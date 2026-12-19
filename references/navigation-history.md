@@ -58,9 +58,13 @@ controls: announce "Page 2 of 5, 20 contacts" and keep focus on the control).
   `htmx:after:settle`, or render `autofocus` when the server sees `HX-History-Restore-Request`.
 
 ```js
-document.addEventListener('htmx:historyRestore', () => {    // 2.x
+function focusHeading() {
   const heading = document.querySelector('main h1');
   if (heading) heading.focus();
+}
+document.addEventListener('htmx:historyRestore', focusHeading);    // 2.x
+document.addEventListener('htmx:before:history:restore', () => {   // 4.x
+  document.addEventListener('htmx:after:settle', focusHeading, { once: true });
 });
 ```
 
@@ -68,6 +72,16 @@ document.addEventListener('htmx:historyRestore', () => {    // 2.x
 `htmx.config.historyRestoreAsHxRequest = false`. Otherwise a history cache miss sends
 `HX-Request: true`, receives a fragment, and replaces the whole body with it. Send
 `Vary: HX-Request` on responses that differ by that header so caches do not mix them up.
+
+**Server rule for htmx 4.x**: the history request carries `HX-Request: true` **and**
+`HX-History-Restore-Request: true`, and its response replaces the `<body>` (or `[hx-history-elt]`).
+A server that only checks `HX-Request` answers with the fragment, and Back leaves the user on a
+page without header, navigation or landmarks:
+
+```js
+const wantsFragment = req.headers['hx-request'] === 'true'
+  && req.headers['hx-history-restore-request'] !== 'true';
+```
 
 ## `hx-boost`
 

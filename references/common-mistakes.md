@@ -70,6 +70,8 @@ A `role="status"` element that arrives with the response, or that is replaced by
   leaves a spinner and no message unless you listen to `htmx:responseError`.
 - 4.x: a 500 HTML page is swapped into your target. Use `hx-status:5xx="swap:none"` + an error
   toast, or return a fragment designed for the target.
+- 2.x with a global `beforeSwap` listener that forces `shouldSwap`: behaves like 4.x, but
+  `htmx:responseError` does not fire and `detail.successful` is `true`. See `htmx-2-vs-4.md`, section 2.
 
 ## Disabling the focused button
 

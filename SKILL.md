@@ -31,6 +31,25 @@ both: put `hx-target`/`hx-swap` on the element that makes the request, use `id`-
 `hx-swap-oob="innerHTML"`/`"beforeend"`, and listen to events with both names if a library must
 support both.
 
+## Step 0b: know the project's global htmx configuration
+
+Projects override htmx defaults globally, and the override decides what your markup does. Before
+applying a rule below, search the project for `htmx-config`, `htmx.config`, `beforeSwap` /
+`before:swap`, `shouldSwap`, `isError`, `responseHandling`, `noSwap`, `implicitInheritance` and
+`htmx-2-compat`, then follow what you find instead of the default.
+
+The common trap in htmx 2.x is a listener that sets `shouldSwap = true` and `isError = false` for
+every status >= 400. With it:
+
+- a 500 **is** swapped: a delete button with `hx-swap="outerHTML"` on its row removes the row as if
+  the delete had worked, and a list is replaced by an error text;
+- `htmx:responseError` does not fire and `event.detail.successful` is `true`: test
+  `event.detail.xhr.status` instead;
+- to keep the content, call `event.preventDefault()` in `htmx:beforeSwap` for that target, and
+  announce the failure in an existing live region.
+
+-> `references/htmx-2-vs-4.md`, section 2
+
 ## The essential rules
 
 ### 1. Live regions exist before the swap
@@ -133,7 +152,8 @@ For `hx-push-url` and `hx-boost`: a `<title>` in the fragment (htmx updates `doc
 focus on the new `<h1 tabindex="-1">` (or the region heading), `aria-current="page"` on the
 active link, and a full page for direct loads of the pushed URL. Handle back/forward
 (`htmx:historyRestore` in 2.x). In 2.x set `historyRestoreAsHxRequest: false` when the server
-returns fragments for `HX-Request`, and send `Vary: HX-Request`.
+returns fragments for `HX-Request`, and send `Vary: HX-Request`. In 4.x the server must answer a
+request that has `HX-History-Restore-Request: true` with the full page.
 -> `references/navigation-history.md`
 
 ### 9. Motion is optional for the user
@@ -184,7 +204,8 @@ Run through this for every template, fragment and component:
 - [ ] Every form field has a `<label for>`; hints and errors linked with `aria-describedby`.
 - [ ] Every swap: where is focus afterwards? Stable `id` or `autofocus` decides it, never `<body>`.
 - [ ] Every status change reaches a live region that existed before the swap.
-- [ ] 4xx/5xx behavior matches the htmx version (2.x: `responseHandling`; 4.x: `hx-status`).
+- [ ] 4xx/5xx behavior matches the htmx version (2.x: `responseHandling`; 4.x: `hx-status`) **and**
+      the project's global configuration (Step 0b). A 500 never looks like success.
 - [ ] No reliance on implicit inheritance if the code may run on htmx 4.
 - [ ] Modals: name, initial focus, Escape, trapped Tab, focus returned, inert background.
 - [ ] Tabs, menus, disclosures: `aria-selected`/`aria-expanded` kept in sync, keys per APG.
@@ -207,7 +228,7 @@ Run through this for every template, fragment and component:
   or visibility, because Alpine updates and htmx settle are asynchronous.
 - **Reduced motion**: emulate `prefers-reduced-motion: reduce` and repeat the main flows.
 - The runnable demo in `examples/` exercises the main patterns; `examples/keyboard-test.js`
-  checks them in Chromium.
+  checks them in Chromium on htmx 2.x and 4.x.
 
 ## Index
 

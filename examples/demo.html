@@ -4,14 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><!-- region:title --></title>
-  <!--
-    htmx 2.x defaults:
-    - 422 is swapped (server-side validation errors), other 4xx/5xx are not (htmx 4.x swaps all of them by default).
-    - historyRestoreAsHxRequest=false: this server answers HX-Request with fragments, so a history
-      cache miss must get the full page.
-    - reportValidityOfForms=true: show native validation messages like a normal form submit.
-  -->
-  <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":true}],"historyRestoreAsHxRequest":false,"reportValidityOfForms":true}'>
+  <!-- The server writes the htmx config for the major version in use (see HTMX in server.js). -->
+  <!-- region:htmx-config -->
   <style>
     :root {
       --bg: #ffffff;
@@ -200,33 +194,55 @@
       }));
     });
 
-    // htmx 2.x event names. htmx 4.x: htmx:before:request / htmx:finally:request, target in event.detail.ctx.target.
+    // Every listener is registered with the htmx 2.x and the 4.x event name, so the same page
+    // runs on both. 2.x puts the target in event.detail, 4.x in event.detail.ctx.
+    function onHtmx(names, handler) {
+      for (const name of names) document.addEventListener(name, handler);
+    }
+    function targetOf(event) {
+      return event.detail.ctx ? event.detail.ctx.target : event.detail.target;
+    }
+
     // aria-busy is a hint only; the visible indicator text and the status messages do the real work.
-    document.addEventListener('htmx:beforeRequest', (event) => {
-      if (event.detail.target) event.detail.target.setAttribute('aria-busy', 'true');
+    onHtmx(['htmx:beforeRequest', 'htmx:before:request'], (event) => {
+      if (targetOf(event)) targetOf(event).setAttribute('aria-busy', 'true');
     });
-    document.addEventListener('htmx:afterRequest', (event) => {
-      if (event.detail.target) event.detail.target.removeAttribute('aria-busy');
+    onHtmx(['htmx:afterRequest', 'htmx:finally:request'], (event) => {
+      if (targetOf(event)) targetOf(event).removeAttribute('aria-busy');
     });
 
     // Open the native modal once its content is in place. showModal() makes the rest of the page
     // inert, handles Escape and returns focus to the trigger on close.
-    document.addEventListener('htmx:afterSwap', (event) => {
-      if (event.target.id !== 'dialog-body') return;
+    onHtmx(['htmx:afterSwap', 'htmx:after:swap'], (event) => {
+      const target = targetOf(event);
+      if (!target || target.id !== 'dialog-body') return;
       const dialog = document.getElementById('contact-dialog');
       if (!dialog.open) dialog.showModal();
     });
 
-    // Back/forward restores an old snapshot: put focus on the region heading, like a forward navigation.
-    document.addEventListener('htmx:historyRestore', () => {
+    // A failed search keeps the previous results (5xx is not swapped) and says so in the live region.
+    onHtmx(['htmx:responseError', 'htmx:sendError', 'htmx:response:error', 'htmx:error'], (event) => {
+      const target = targetOf(event);
+      if (!target || target.id !== 'order-results') return;
+      document.getElementById('search-status').textContent =
+        'Search failed. The previous results are still shown. Try again.';
+    });
+
+    // Back/forward: put focus on the region heading, like a forward navigation.
+    function focusPageHeading() {
       const heading = document.getElementById('page-heading');
       if (heading) heading.focus();
+    }
+    // 2.x restores a snapshot and then fires historyRestore.
+    document.addEventListener('htmx:historyRestore', focusPageHeading);
+    // 4.x fires before:history:restore and then re-fetches the page; focus once that settles.
+    document.addEventListener('htmx:before:history:restore', () => {
+      document.addEventListener('htmx:after:settle', focusPageHeading, { once: true });
     });
   </script>
   <!-- Pinned versions + Subresource Integrity (sha384 of the exact files). Recompute on upgrade:
        curl -sL URL | openssl dgst -sha384 -binary | openssl base64 -A -->
-  <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js"
-          integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg" crossorigin="anonymous"></script>
+  <!-- region:htmx-script -->
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.17.6/dist/cdn.min.js"
           integrity="sha384-xIMl+lkjsDN8G/RIDBscY4bn6EwDgUiYfxXAt02gtaARqjJCvekwd9j1fMnY6n5x" crossorigin="anonymous"></script>
 </head>
