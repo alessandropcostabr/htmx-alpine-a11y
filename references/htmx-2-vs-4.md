@@ -104,13 +104,28 @@ context on `event.detail.ctx` (`ctx.target`, `ctx.sourceElement`, `ctx.response.
 Where they are dispatched also differs (read in the 4.0.2 source): in 2.x `htmx:afterSwap` and
 `htmx:afterSettle` fire on the swapped-in elements; in 4.x `htmx:before:swap`/`htmx:after:swap`
 fire on `ctx.sourceElement` (the element that made the request) and `htmx:after:settle` on the
-target. If the swap removed the source element (a "Delete" button inside the swapped row), a 4.x
-`after:swap` fired on a detached node never bubbles to `document`. Listen on `document`, check
+target. If the swap removed the source element, 4.x dispatches `after:swap` on the target instead;
+if the target is gone too (a "Delete" button inside a row swapped with `outerHTML`), the event fires
+on a detached node and never bubbles to `document`. Listen on `document`, check
 `event.detail.ctx.target`, and prefer `[autofocus]` in the response for focus (works in both).
 
 htmx 2 also dispatches a kebab-case copy of each event (`htmx:after-swap`), which is what you
 listen to from Alpine (`@htmx:after-swap`), because HTML attribute names are lowercased.
-In 4.x the names have no capitals, so `@htmx:after:swap` works directly.
+In 4.x the names have no capitals, so `@htmx:after:swap` works directly, and the kebab-case copy is
+gone: `@htmx:after-swap` listeners stop firing without any error.
+
+### What the official migration helpers miss (tested on 4.0.2)
+
+- `upgrade-check` does not flag kebab-case listeners (`@htmx:after-request`) nor code that reads
+  `event.detail.xhr`, `detail.headers` or `detail.verb`. Search for both by hand.
+- The `htmx-2-compat` extension re-fires only the camelCase names, with the **4.x detail**. A
+  `htmx:configRequest` listener that sets `event.detail.headers[...]` throws, and the request goes
+  out without the header (a CSRF token, for example). Port those listeners first:
+  `event.detail.ctx.request.headers[...]` in `htmx:config:request`.
+- `htmx-2-compat` also restores "4xx/5xx are not swapped", which breaks projects that swap errors.
+- `htmx.config.attributesToSettle` is gone. If it kept htmx from overwriting the inline `style` that
+  Alpine's `x-show` writes (closed menus reopening after a swap), load the official
+  `hx-alpine-compat` extension before Alpine.
 
 ## 4. `hx-delete` no longer sends the enclosing form
 
