@@ -3,6 +3,7 @@
 // Keyboard smoke test for the demo (Chromium via Playwright).
 // Playwright is NOT a dependency of this repo. Point NODE_PATH at an existing install:
 //   NODE_PATH=/path/to/node_modules node examples/keyboard-test.js
+// Runs the same checks on htmx 2.x and 4.x. One version only: HTMX=4 node examples/keyboard-test.js
 // Exits non-zero on the first failed check.
 
 const { spawn } = require('node:child_process');
@@ -17,9 +18,9 @@ try {
   process.exit(2);
 }
 
-function startServer() {
+function startServer(htmx) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [path.join(__dirname, 'server.js')], { env: Object.assign({}, process.env, { PORT: '0' }) });
+    const child = spawn(process.execPath, [path.join(__dirname, 'server.js')], { env: Object.assign({}, process.env, { PORT: '0', HTMX: htmx }) });
     child.stdout.on('data', (chunk) => {
       const m = String(chunk).match(/http:\/\/[\d.]+:(\d+)/);
       if (m) resolve({ child, base: `http://127.0.0.1:${m[1]}` });
@@ -45,6 +46,16 @@ async function expectFocus(page, expected, message) {
     }, expected, { timeout: 2000 });
   } catch (err) {
     assert.equal(await active(page), expected, message);
+  }
+}
+
+// htmx 4.x sets document.title after the swap (and its view transition) finishes, which is later
+// than the focus move, so poll here too.
+async function expectTitle(page, pattern) {
+  try {
+    await page.waitForFunction((source) => new RegExp(source).test(document.title), pattern.source, { timeout: 2000 });
+  } catch (err) {
+    assert.match(await page.title(), pattern);
   }
 }
 
@@ -173,13 +184,38 @@ async function testNavigation(page) {
   await page.keyboard.press('Enter');
   await page.waitForURL('**/pages/reports');
   await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'page-heading');
-  assert.match(await page.title(), /^Reports/);
+  await expectTitle(page, /^Reports/);
   assert.equal(await page.getAttribute('a[aria-current="page"]', 'href'), '/pages/reports');
   ok('hx-push-url navigation: URL, <title>, aria-current and focus on the new heading');
 }
 
-(async () => {
-  const { child, base } = await startServer();
+async function testSearchFailure(page) {
+  const before = await page.textContent('#order-results');
+  await page.locator('#order-q').fill('fail');
+  await page.waitForFunction(() => document.getElementById('search-status').textContent.startsWith('Search failed'));
+  assert.equal(await page.textContent('#order-results'), before, 'previous results kept');
+  assert.equal(await page.getAttribute('#order-results', 'aria-busy'), null, 'aria-busy cleared after a failure');
+  await expectFocus(page, 'order-q', 'focus stays in the input after a failure');
+  ok('500: previous results stay, the failure is announced, focus stays in the input');
+}
+
+async function testBack(page) {
+  // Full page load on Overview first, so Back returns to a URL htmx pushed or replaced itself.
+  await page.getByRole('link', { name: 'Overview' }).click();
+  await page.waitForURL('**/pages/overview');
+  await expectFocus(page, 'page-heading', 'focus on the heading after the forward navigation');
+  await page.goBack();
+  await page.waitForURL('**/pages/reports');
+  await page.waitForFunction(() => document.getElementById('page-heading').textContent === 'Reports');
+  await expectFocus(page, 'page-heading', 'focus on the heading after Back');
+  assert.equal(await page.locator('h1').count(), 1, 'the whole page is there after Back, not only the fragment');
+  assert.equal(await page.locator('#order-search').count(), 1, 'the rest of the page survived Back');
+  await expectTitle(page, /^Reports/);
+  ok('Back: full page restored, <title> and focus on the region heading');
+}
+
+async function run(htmx) {
+  const { child, base } = await startServer(htmx);
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
@@ -187,19 +223,28 @@ async function testNavigation(page) {
     page.on('pageerror', (err) => errors.push(err.message));
     await page.goto(base);
     await page.waitForFunction(() => window.Alpine && window.htmx);
+    const version = await page.evaluate(() => window.htmx.version);
+    assert.ok(version.startsWith(`${htmx}.`), `expected htmx ${htmx}.x, got ${version}`);
+    process.stdout.write(`# htmx ${version}\n`);
     await testDialog(page);
     await testTabs(page);
     await testMenu(page);
     await testValidation(page);
     await testDeleteFocus(page);
     await testSearch(page);
+    await testSearchFailure(page);
     await testNavigation(page);
+    await testBack(page);
     assert.deepEqual(errors, [], 'no page errors');
     ok('no JavaScript errors');
   } finally {
     await browser.close();
     child.kill();
   }
+}
+
+(async () => {
+  for (const htmx of process.env.HTMX ? [process.env.HTMX] : ['2', '4']) await run(htmx);
 })().catch((err) => {
   process.stderr.write(`not ok - ${err.message}\n`);
   process.exitCode = 1;

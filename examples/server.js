@@ -6,6 +6,7 @@
 //
 //   node examples/server.js            -> http://127.0.0.1:8080
 //   PORT=0 node examples/server.js     -> random free port (used by keyboard-test.js)
+//   HTMX=4 node examples/server.js     -> same page on htmx 4.x (default: 2)
 
 const http = require('node:http');
 const fs = require('node:fs');
@@ -15,6 +16,41 @@ const HOST = process.env.HOST || '127.0.0.1';
 const PORT = parsePort(process.env.PORT, 8080);
 const MAX_BODY_BYTES = 10 * 1024;
 const SEARCH_DELAY_MS = 400; // long enough to see the loading indicator
+
+// Pinned versions + Subresource Integrity. The markup differs only where htmx 4 renamed or
+// changed something; the event listeners in demo.html register both names.
+const HTMX_VERSIONS = {
+  2: {
+    src: 'https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js',
+    integrity: 'sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg',
+    // - 422 is swapped (validation errors), other 4xx/5xx are not.
+    // - historyRestoreAsHxRequest=false: a history cache miss must get the full page.
+    // - reportValidityOfForms=true: show native validation messages like a normal submit.
+    config: {
+      responseHandling: [
+        { code: '204', swap: false },
+        { code: '[23]..', swap: true },
+        { code: '422', swap: true },
+        { code: '[45]..', swap: false, error: true },
+        { code: '...', swap: true }
+      ],
+      historyRestoreAsHxRequest: false,
+      reportValidityOfForms: true
+    },
+    disableAttr: 'hx-disabled-elt'
+  },
+  4: {
+    src: 'https://cdn.jsdelivr.net/npm/htmx.org@4.0.2/dist/htmx.min.js',
+    integrity: 'sha384-6NzMyCdh08UZ4b4M17SJJKQLdDijx4z2IqqKLKD0Q/PzCFQLpFuk3konY0WgqbTy',
+    // 4.x swaps every status except 204/304. Keep content in place on server failures; 422 still swaps.
+    config: { noSwap: [204, 304, '5xx'] },
+    disableAttr: 'hx-disable'
+  }
+};
+const HTMX_MAJOR = process.env.HTMX || '2';
+if (!Object.hasOwn(HTMX_VERSIONS, HTMX_MAJOR)) throw new Error(`Invalid HTMX: ${HTMX_MAJOR} (use 2 or 4)`);
+const HTMX = HTMX_VERSIONS[HTMX_MAJOR];
+
 const TEMPLATE = fs.readFileSync(path.join(__dirname, 'demo.html'), 'utf8');
 const SITE_TITLE = 'htmx + Alpine accessibility demo';
 
@@ -168,7 +204,7 @@ function taskList(focusIndex) {
   const items = tasks.map((t, i) => `<li id="task-${t.id}">` +
     `<span>${esc(t.title)}</span>` +
     // The deleted <li> takes the focused button with it, so the response says where focus goes next.
-    `<form action="/tasks/${t.id}/delete" method="post" hx-post="/tasks/${t.id}/delete" hx-target="#tasks" hx-swap="innerHTML" hx-disabled-elt="find button">` +
+    `<form action="/tasks/${t.id}/delete" method="post" hx-post="/tasks/${t.id}/delete" hx-target="#tasks" hx-swap="innerHTML" ${HTMX.disableAttr}="find button">` +
     `<button type="submit" class="btn-secondary" id="task-${t.id}-delete"${i === focusIndex ? ' autofocus' : ''}>` +
     `Delete<span class="visually-hidden"> ${esc(t.title)}</span></button></form></li>`).join('');
   return `<ul class="plain-list">${items}</ul>`;
@@ -219,6 +255,8 @@ function pageRegion(name, focusHeading) {
 function renderPage(overrides) {
   const regions = Object.assign({
     title: SITE_TITLE,
+    'htmx-config': `<meta name="htmx-config" content='${JSON.stringify(HTMX.config)}'>`,
+    'htmx-script': `<script src="${HTMX.src}" integrity="${HTMX.integrity}" crossorigin="anonymous"></script>`,
     'contact-form': contactForm({}, {}),
     'contact-list': contactList(),
     tasks: taskList(-1),
@@ -227,7 +265,7 @@ function renderPage(overrides) {
     'order-results': orderResults(orders),
     page: pageRegion('overview', false)
   }, overrides);
-  return TEMPLATE.replace(/<!-- region:([a-z-]+) -->/g, (marker, name) => {
+  return TEMPLATE.replace(/<!-- region:([a-z0-9-]+) -->/g, (marker, name) => {
     if (!Object.hasOwn(regions, name)) throw new Error(`Unknown region in demo.html: ${name}`);
     return name === 'title' ? esc(regions.title) : regions[name];
   });
@@ -242,7 +280,7 @@ function send(res, status, body, headers) {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
     // Same URL answers with a fragment (htmx) or a full page (no JS / reload).
-    Vary: 'HX-Request'
+    Vary: 'HX-Request, HX-History-Restore-Request'
   }, headers));
   res.end(body);
 }
@@ -278,7 +316,9 @@ function sleep(ms) {
 
 async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost');
-  const isHx = req.headers['hx-request'] === 'true';
+  // htmx 4 restores history by re-fetching the URL with HX-Request: true and swapping the result
+  // into <body>, so a history request needs the full page, not the fragment.
+  const isHx = req.headers['hx-request'] === 'true' && req.headers['hx-history-restore-request'] !== 'true';
   const { pathname } = url;
   let m;
 
@@ -327,6 +367,8 @@ async function handle(req, res) {
       return send(res, 200, renderPage({ 'order-search': orderSearchForm(q), 'order-status': esc(orderStatus(q, found)), 'order-results': orderResults(found) }));
     }
     await sleep(SEARCH_DELAY_MS);
+    // Lets the demo and the test exercise a server failure.
+    if (q.trim() === 'fail') return send(res, 500, '<h1>Internal error page</h1>');
     // innerHTML OOB keeps the existing role=status element, so screen readers announce the new text.
     return send(res, 200, orderResults(found) + `<p id="search-status" hx-swap-oob="innerHTML">${esc(orderStatus(q, found))}</p>`);
   }

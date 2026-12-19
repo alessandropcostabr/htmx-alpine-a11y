@@ -54,6 +54,34 @@ Revert switch: `htmx.config.noSwap = [204, 304, '4xx', '5xx']`. A11y consequence
 error page can now replace your form or list. Either return an error fragment that makes sense in
 the target, or use `hx-status:5xx="swap:none"` and announce the failure (see `toasts.md`).
 
+### A global override changes all of this
+
+Many htmx 2 projects swap every error with a listener like this one:
+
+```js
+document.addEventListener('htmx:beforeSwap', (event) => {
+  if (event.detail.xhr.status >= 400) {
+    event.detail.shouldSwap = true;
+    event.detail.isError = false;
+  }
+});
+```
+
+Consequences (read in the 2.0.11 source): errors are swapped into the target, `htmx:responseError`
+never fires, and `event.detail.successful` is `true` in `htmx:afterRequest`. Code that relies on
+either one reports success for a 500. Decide by status, and cancel the swap where the content must stay:
+
+```js
+document.addEventListener('htmx:beforeSwap', (event) => {
+  if (event.detail.target.id !== 'order-results' || event.detail.xhr.status < 500) return;
+  event.preventDefault();
+  document.getElementById('search-status').textContent = 'Search failed. Try again.';
+});
+```
+
+In 4.x look for `htmx.config.noSwap`, inherited `hx-status:*` attributes and the `htmx-2-compat`
+extension. `htmx:response:error` fires for every status >= 400, swapped or not.
+
 ## 3. Event names
 
 All 4.x events follow `htmx:phase:action`. The ones used in this skill:
@@ -107,7 +135,8 @@ a11y change in itself, but a missing CSRF token turns into a 403 that 4.x will s
 
 - Focus restore after a swap works only for an element with an `id` that exists in the new content.
 - The first `[autofocus]` element in swapped content gets focus after settle.
-- A `<title>` in the response updates `document.title` unless `ignoreTitle:true`.
+- A `<title>` in the response updates `document.title` unless `ignoreTitle:true`. In 4.x this happens
+  after the swap and its view transition, so later than the focus move: tests must poll for it.
 - Default indicator CSS: `.htmx-indicator{opacity:0;visibility:hidden}`, shown under `.htmx-request`.
 - `hx-swap-oob="innerHTML"` / `"beforeend"` on an element with the target's `id`.
 

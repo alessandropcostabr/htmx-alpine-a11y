@@ -19,6 +19,9 @@ htmx swaps it in place.
 htmx 4.x swaps 422 out of the box. If the 422 fragment goes somewhere else than the success
 response, say so per status: `hx-status:422="target:#contact-form"`.
 
+Check first whether the project already swaps every error from a global `htmx:beforeSwap` listener
+(`htmx-2-vs-4.md`, section 2): 422 then works without `responseHandling`, and so does a 500 page.
+
 Why 422 and not 200: the status tells caches, logs, tests and the no-JS path that the submit
 failed. Returning 200 with an error body hides failures.
 

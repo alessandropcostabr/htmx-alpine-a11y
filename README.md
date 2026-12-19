@@ -27,7 +27,7 @@ silent, against the library source. URLs are listed in each reference file and i
 ```
 SKILL.md                     rules, version table, checklist, index (loaded by the agent)
 references/*.md              one file per pattern, with code and sources
-examples/demo.html           demo page (htmx 2.0.11 + Alpine 3.17.6 from jsDelivr, pinned, with SRI)
+examples/demo.html           demo page (htmx 2.0.11 or 4.0.2 + Alpine 3.17.6 from jsDelivr, pinned, with SRI)
 examples/server.js           demo server, Node.js standard library only, no dependencies
 examples/keyboard-test.js    optional Playwright keyboard test of the demo
 ```
@@ -57,6 +57,7 @@ Subresource Integrity).
 ```sh
 node examples/server.js              # http://127.0.0.1:8080
 PORT=3000 node examples/server.js
+HTMX=4 node examples/server.js       # same page on htmx 4.x (default: 2)
 ```
 
 Try it with the keyboard only, with a screen reader, with `prefers-reduced-motion` turned on, and
@@ -70,11 +71,13 @@ authentication or rate limiting. It is a teaching aid, not a starting point for 
 `examples/keyboard-test.js` drives the demo in Chromium with Playwright and checks the dialog
 (open, initial focus, Tab stays out of the inert page, Escape, focus returned), the tabs (arrows,
 Home/End, wrap, roving tabindex), the menu button, the 422 flow, focus after deletion, the toast
-component, the live search status and `hx-push-url` navigation. Playwright is not a dependency of
+component, the live search status, a failed search (500), `hx-push-url` navigation and Back. It runs
+the same checks on htmx 2.x and 4.x. Playwright is not a dependency of
 this repository; point `NODE_PATH` at an existing installation that has its Chromium downloaded:
 
 ```sh
-NODE_PATH=/path/to/node_modules node examples/keyboard-test.js
+NODE_PATH=/path/to/node_modules node examples/keyboard-test.js          # both versions
+HTMX=4 NODE_PATH=/path/to/node_modules node examples/keyboard-test.js   # one version
 ```
 
 ## Scope and limits
