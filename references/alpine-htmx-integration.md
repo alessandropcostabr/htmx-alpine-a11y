@@ -23,6 +23,22 @@ say the two libraries "play together very well" out of the box and offer an opti
 phase ends (so components never init against an intermediate DOM), carries Alpine state across
 `innerMorph`/`outerMorph`, and tolerates Alpine-bound `:id`s during morphing.
 
+## Triggering an htmx request from `init()`
+
+A container with a custom trigger (`hx-trigger="orders:ready"`) only listens once htmx has processed
+it, and htmx 2.x processes the page on `DOMContentLoaded`. If Alpine runs `init()` first, the event is
+lost: no request, no error, the list stays on "Loading...". It is a race, so it may only show on
+some pages or machines. Process the container first; doing it again does not duplicate the request:
+
+```js
+init() {
+  this.$nextTick(() => {
+    htmx.process(this.$refs.list);
+    htmx.trigger(this.$refs.list, 'orders:ready');
+  });
+}
+```
+
 ## Listening to htmx events from Alpine
 
 ```html

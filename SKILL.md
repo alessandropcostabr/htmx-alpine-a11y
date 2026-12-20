@@ -223,6 +223,8 @@ Run through this for every template, fragment and component:
   where you expect, not at the top of the page.
 - **Screen reader**: NVDA or JAWS with Firefox/Chrome, VoiceOver with Safari. Listen for every
   status change; check names and states of tabs, menus, expanded sections.
+- **Contrast**: wait for transitions to finish before running axe, also after switching theme. A
+  measured color that is not in your palette was probably sampled mid-transition.
 - **Automated**: axe or Lighthouse catch static problems (names, contrast, roles) but not focus
   order or announcements. Browser tests (Playwright) for focus: **poll** for the expected focus
   or visibility, because Alpine updates and htmx settle are asynchronous.

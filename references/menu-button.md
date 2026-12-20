@@ -92,6 +92,11 @@ Why each detail:
 - **After activation focus returns to the button**, which still exists. If the action removes
   the button's context (for example "Delete" removes the row), decide focus like any deletion
   (`focus-after-swap.md`).
+- **An item that opens a modal** disappears with the menu, so it cannot be the modal's return
+  target: focusing a `display:none` element does nothing and focus ends on `<body>`. Move focus to
+  the menu button before opening the modal, or pass the button, not the item, as the opener.
+- **An item that replaces the row's content** (an inline confirmation, a date field) must move
+  focus to what appeared, and back to the menu button on cancel.
 - Type-ahead (printable characters) is optional in APG and omitted here.
 
 ## Sources
